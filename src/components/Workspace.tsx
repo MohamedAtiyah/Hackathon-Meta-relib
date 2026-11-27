@@ -1,6 +1,5 @@
 "use client";
 
-import { UserButton } from "@clerk/nextjs";
 import { useLiveQuery } from "dexie-react-hooks";
 import { BookOpen, Network, NotebookPen, PanelLeftOpen } from "lucide-react";
 import Link from "next/link";
@@ -8,11 +7,10 @@ import type { LexicalEditor } from "lexical";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getMode } from "@/lib/api";
 import type { SlashContext } from "@/lib/commands";
-import { createFolder, createPage, createStarter, db, openWorkspace } from "@/lib/db";
+import { createFolder, createPage, createStarter, db } from "@/lib/db";
 import type { ModelMode } from "@/lib/model";
 import type { PageType, Source } from "@/lib/schemas";
 import { pageNotes } from "@/lib/suggest";
-import { onSyncStatus, pull, queueRows, type SyncStatus } from "@/lib/sync";
 import { ChatPanel } from "./ChatPanel";
 import { Editor } from "./Editor";
 import { Neurolib } from "./Neurolib";
@@ -27,60 +25,38 @@ const MODE_TAG: Partial<Record<ModelMode, string>> = {
   off: "Live AI is switched off",
 };
 
-const SYNC_TAG: Record<SyncStatus, string> = { saved: "Saved", saving: "Saving…", offline: "Not saved yet: retrying" };
+// one boot per page load, so React's double effects in development cannot create two starter folders
+let booted: Promise<void> | undefined;
+const boot = async () => {
+  if (!(await db.folders.count())) await createStarter();
+};
 
-// one boot per workspace, so React's double effects in development cannot create two starter folders
-const booted = new Map<string, Promise<void>>();
-
-function boot(userId?: string) {
-  return async () => {
-    if (!userId) {
-      if (!(await db.folders.count())) await createStarter();
-      return;
-    }
-    try {
-      await pull();
-    } catch (err) {
-      // offline with a local copy: work from it, and the queue pushes once the server is back
-      if (!(await db.folders.count())) throw err;
-      return;
-    }
-    if (!(await db.folders.count())) await createStarter();
-  };
-}
-
-export function Workspace({ userId }: { userId?: string }) {
-  const name = userId ? `relib-${userId}` : "relib-demo";
-  openWorkspace(name, userId ? queueRows : undefined);
+export function Workspace() {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [sync, setSync] = useState<SyncStatus>("saved");
 
   useEffect(() => {
-    onSyncStatus(setSync);
-    if (!booted.has(name)) booted.set(name, boot(userId)());
-    booted
-      .get(name)!
+    (booted ??= boot())
       .then(() => setReady(true))
       .catch(() => {
-        booted.delete(name);
+        booted = undefined;
         setFailed(true);
       });
-  }, [name, userId]);
+  }, []);
 
   if (failed) {
     return (
       <p role="alert" className="p-8 text-sm">
-        Could not load your workspace. Check your connection and{" "}
+        Could not open your workspace in this browser.{" "}
         <button onClick={() => location.reload()} className="underline">
-          reload
+          Reload
         </button>
         .
       </p>
     );
   }
   if (!ready) return <p className="p-8 text-sm text-muted">Opening your workspace…</p>;
-  return <WorkspaceView userId={userId} storageKey={`${name}:page`} sync={userId ? sync : undefined} />;
+  return <WorkspaceView storageKey="relib-demo:page" />;
 }
 
 function remembered(key: string) {
@@ -91,7 +67,7 @@ function remembered(key: string) {
   }
 }
 
-function WorkspaceView({ userId, storageKey, sync }: { userId?: string; storageKey: string; sync?: SyncStatus }) {
+function WorkspaceView({ storageKey }: { storageKey: string }) {
   const folders = useLiveQuery(() => db.folders.toCollection().sortBy("createdAt"));
   const pages = useLiveQuery(() => db.pages.toCollection().sortBy("createdAt"));
   const sourceList = useLiveQuery(() => db.sources.toArray());
@@ -172,13 +148,9 @@ function WorkspaceView({ userId, storageKey, sync }: { userId?: string; storageK
             onNewPage={newPage}
             onRelib={() => setChatOpen(true)}
             account={
-              !userId ? (
-                <Link href="/" className="text-xs text-muted underline hover:text-ink">
-                  Demo workspace · sign in to keep your own
-                </Link>
-              ) : (
-                <UserButton showName />
-              )
+              <Link href="/" className="text-xs text-muted underline hover:text-ink">
+                Home · notes saved in this browser only
+              </Link>
             }
           />
         )
@@ -195,11 +167,6 @@ function WorkspaceView({ userId, storageKey, sync }: { userId?: string; storageK
             <span aria-hidden="true">/</span>
             <span className="truncate text-ink">{view === "neurolib" ? "Neurolib" : page?.title || "Untitled"}</span>
             {mode && MODE_TAG[mode] && <span className="ml-2 shrink-0 rounded-full bg-sand px-3 py-1 text-xs">{MODE_TAG[mode]}</span>}
-            {sync && (
-              <span role="status" className="ml-2 shrink-0 text-xs">
-                {SYNC_TAG[sync]}
-              </span>
-            )}
           </p>
           <button
             onClick={() => setView(view === "neurolib" ? "page" : "neurolib")}
@@ -274,7 +241,6 @@ function WorkspaceView({ userId, storageKey, sync }: { userId?: string; storageK
           key={page.id}
           page={page}
           sources={sources}
-          userId={userId}
           onAccept={page.type === "research" ? (source) => setPreview({ source, pageId: page.id }) : undefined}
         />
       )}

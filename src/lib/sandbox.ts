@@ -1,12 +1,11 @@
 import { Sandbox } from "e2b";
-import { sql } from "./sql";
 
 // Compiled languages and full installs run in an isolated E2B sandbox, one per project, never on Relib's server.
 
 export const ROOT = "/home/user/project";
 export const IDLE_MS = 10 * 60_000; // killed after 10 minutes without a command
 export const COMMAND_MS = 60_000;
-export const CAPS = { user: 30 * 60, visitor: 5 * 60, global: 300 * 60 }; // sandbox seconds per day
+export const CAPS = { visitor: 5 * 60, global: 300 * 60 }; // sandbox seconds per day
 
 export const sandboxReady = () => Boolean(process.env.E2B_API_KEY);
 
@@ -18,23 +17,14 @@ const TEXT = /\.(c|cc|cpp|h|hpp|java|go|mod|sum|rs|toml|py|txt|md|js|mjs|ts|json
 
 const memory = new Map<string, { sandboxId: string; ready: boolean }>();
 
-async function remembered(owner: string, project: string) {
-  if (!process.env.DATABASE_URL) return memory.get(`${owner}:${project}`);
-  const [row] = await sql()`select sandbox_id, ready from sandboxes where owner_id = ${owner} and project_id = ${project}`;
-  return row as { sandboxId: string; ready: boolean } | undefined;
-}
-
-async function remember(owner: string, project: string, sandboxId: string, ready: boolean) {
-  if (!process.env.DATABASE_URL) return void memory.set(`${owner}:${project}`, { sandboxId, ready });
-  await sql()`
-    insert into sandboxes ${sql()({ ownerId: owner, projectId: project, sandboxId, ready, updatedAt: Date.now() })}
-    on conflict (owner_id, project_id) do update set sandbox_id = excluded.sandbox_id, ready = excluded.ready, updated_at = excluded.updated_at`;
-}
+// shortcut: per server instance; a request on another instance starts a fresh sandbox
+const remembered = (owner: string, project: string) => memory.get(`${owner}:${project}`);
+const remember = (owner: string, project: string, sandboxId: string, ready: boolean) => void memory.set(`${owner}:${project}`, { sandboxId, ready });
 
 // Reconnects to the project's sandbox, or creates one (files are re-synced on every run, so nothing is lost).
 export async function openSandbox(owner: string, project: string, say: (line: string) => void): Promise<Sandbox> {
   const opts = { apiKey: process.env.E2B_API_KEY, timeoutMs: IDLE_MS };
-  const known = await remembered(owner, project);
+  const known = remembered(owner, project);
   let box: Sandbox | undefined;
   if (known) {
     try {
@@ -58,7 +48,7 @@ export async function openSandbox(owner: string, project: string, say: (line: st
       await box.commands.run(`sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ${pkgs}`, { timeoutMs: 240_000 });
     }
     await box.commands.run(`mkdir -p ${ROOT}`);
-    await remember(owner, project, box.sandboxId, true);
+    remember(owner, project, box.sandboxId, true);
   }
   return box;
 }

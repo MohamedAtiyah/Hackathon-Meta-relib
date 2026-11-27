@@ -110,12 +110,11 @@ const notes = z.string().min(1).max(50000);
 
 export const TopicsInput = z.object({ notes });
 export const SourcesInput = z.object({ topics: z.array(z.string().min(1).max(200)).min(1).max(8) });
-export const AnalyzeInput = z.object({ notes, source: SourceSchema, useFullText: z.boolean().optional() });
+export const AnalyzeInput = z.object({ notes, source: SourceSchema });
 export const ChatInput = z.object({
   notes: z.string().max(50000),
   sources: z.array(z.string().max(1000)).max(100),
   role: z.string().max(200).optional(),
-  folderId: z.string().max(200).optional(),
   // no "system" role: a client must not be able to replace the tutor's rules
   messages: z
     .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().min(1).max(4000) }))
@@ -125,10 +124,8 @@ export const ChatInput = z.object({
 export const TopicInput = z.object({
   notes: z.string().min(1).max(50000),
   sources: z.array(z.string().max(1000)).max(100),
-  folderId: z.string().max(200).optional(),
 });
 export const NeurolibInput = z.object({
   pages: z.array(z.object({ title: z.string().max(500), text: z.string().max(50000) })).max(100),
   sources: z.array(z.object({ id: z.string().max(100), title: z.string().max(1000) })).max(300),
-  folderId: z.string().max(200).optional(),
 });

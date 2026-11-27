@@ -1,6 +1,4 @@
-import { auth } from "@clerk/nextjs/server";
 import type { z } from "zod";
-import { clerkEnabled } from "./clerk";
 import { AiOff, liveMode, type ModelMode } from "./model";
 import { spend } from "./usage";
 
@@ -17,25 +15,19 @@ export function allow(key: string, perMinute: number) {
   return ++hit.count <= perMinute;
 }
 
-const currentUser = async () => (clerkEnabled ? (await auth()).userId : null);
+export const caller = (): { mode: ModelMode } => ({ mode: liveMode() });
 
-export async function caller(): Promise<{ userId: string | null; mode: ModelMode }> {
-  return { userId: await currentUser(), mode: liveMode() };
-}
-
-const clientKey = (req: Request, userId: string | null) =>
-  userId ?? req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
+export const clientKey = (req: Request) => req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local";
 
 // metered: the route spends model calls, so it counts against the daily caps
 export function route<T>(
   schema: z.ZodType<T>,
   perMinute: number,
-  run: (input: T, userId: string | null) => Promise<unknown>,
+  run: (input: T) => Promise<unknown>,
   metered = true,
 ) {
   return async (req: Request) => {
-    const userId = await currentUser();
-    const visitor = clientKey(req, userId);
+    const visitor = clientKey(req);
     if (!allow(`${new URL(req.url).pathname}:${visitor}`, perMinute)) {
       return Response.json({ error: "rate_limited" }, { status: 429 });
     }
@@ -46,9 +38,9 @@ export function route<T>(
       return Response.json({ error: "invalid_input" }, { status: 400 });
     }
     try {
-      const over = metered && liveMode() === "meta" ? await spend({ userId, visitor }) : null;
+      const over = metered && liveMode() === "meta" ? await spend(visitor) : null;
       if (over) return Response.json({ error: over === "global" ? "global_cap" : "daily_cap" }, { status: 429 });
-      return Response.json(await run(input, userId));
+      return Response.json(await run(input));
     } catch (err) {
       if (err instanceof AiOff) return Response.json({ error: "ai_off" }, { status: 503 });
       console.error(req.url, err);
@@ -57,19 +49,3 @@ export function route<T>(
   };
 }
 
-// For routes that read or write one user's data: no user, no access.
-export function userRoute<P>(perMinute: number, run: (req: Request, userId: string, params: P) => Promise<Response>) {
-  return async (req: Request, ctx: { params: Promise<P> }) => {
-    const userId = await currentUser();
-    if (!userId) return Response.json({ error: "signed_out" }, { status: 401 });
-    if (!allow(`${new URL(req.url).pathname}:${userId}`, perMinute)) {
-      return Response.json({ error: "rate_limited" }, { status: 429 });
-    }
-    try {
-      return await run(req, userId, await ctx.params);
-    } catch (err) {
-      console.error(req.url, err);
-      return Response.json({ error: "server_failed" }, { status: 500 });
-    }
-  };
-}

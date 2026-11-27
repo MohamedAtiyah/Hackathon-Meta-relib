@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { auth } from "@clerk/nextjs/server";
-import { clerkEnabled } from "@/lib/clerk";
-import { allow } from "@/lib/route";
+import { allow, clientKey } from "@/lib/route";
 import { CAPS, COMMAND_MS, openSandbox, ROOT, safePath, sandboxReady, syncIn, syncOut } from "@/lib/sandbox";
 import { bump } from "@/lib/usage";
 
@@ -15,14 +13,13 @@ const Exec = z.object({
 
 // Runs one command in the project's sandbox and streams its output as server-sent events.
 export async function POST(req: Request) {
-  const userId = clerkEnabled ? (await auth()).userId : null;
-  const owner = userId ?? `visitor:${req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "local"}`;
+  const owner = `visitor:${clientKey(req)}`;
   if (!allow(`sandbox:${owner}`, 20)) return Response.json({ error: "rate_limited" }, { status: 429 });
   if (!sandboxReady()) return Response.json({ error: "sandbox_off" }, { status: 503 });
   const parsed = Exec.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: "invalid_input" }, { status: 400 });
-  if ((await bump(`sandbox:${owner}`, undefined, 0)) > (userId ? CAPS.user : CAPS.visitor)) return Response.json({ error: "sandbox_cap" }, { status: 429 });
-  if ((await bump("sandbox:global", undefined, 0)) > CAPS.global) return Response.json({ error: "global_cap" }, { status: 429 });
+  if (bump(`sandbox:${owner}`, undefined, 0) > CAPS.visitor) return Response.json({ error: "sandbox_cap" }, { status: 429 });
+  if (bump("sandbox:global", undefined, 0) > CAPS.global) return Response.json({ error: "global_cap" }, { status: 429 });
 
   const { project, command, files } = parsed.data;
   const encoder = new TextEncoder();
@@ -54,8 +51,8 @@ export async function POST(req: Request) {
         console.error("sandbox", err);
         send({ type: "error", text: "The cloud sandbox is unavailable right now. Try again in a minute." });
       } finally {
-        await bump(`sandbox:${owner}`, undefined, Math.ceil((Date.now() - started) / 1000)).catch(() => 0);
-        await bump("sandbox:global", undefined, Math.ceil((Date.now() - started) / 1000)).catch(() => 0);
+        bump(`sandbox:${owner}`, undefined, Math.ceil((Date.now() - started) / 1000));
+        bump("sandbox:global", undefined, Math.ceil((Date.now() - started) / 1000));
         controller.close();
       }
     },

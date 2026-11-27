@@ -1,8 +1,6 @@
-import { ClerkProvider } from "@clerk/nextjs";
 import type { Metadata } from "next";
 import Script from "next/script";
 import { Fraunces, Inter, JetBrains_Mono } from "next/font/google";
-import { clerkEnabled } from "@/lib/clerk";
 import "katex/dist/katex.min.css";
 import "./globals.css";
 
@@ -19,7 +17,7 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const page = (
+  return (
     <html lang="en" className={`${inter.variable} ${fraunces.variable} ${mono.variable}`} suppressHydrationWarning>
       <body>
         <Script id="theme" strategy="beforeInteractive">
@@ -29,5 +27,4 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       </body>
     </html>
   );
-  return clerkEnabled ? <ClerkProvider>{page}</ClerkProvider> : page;
 }

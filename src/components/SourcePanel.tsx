@@ -4,7 +4,6 @@ import { errorText, post } from "@/lib/api";
 import { db } from "@/lib/db";
 import type { FitGap, Page, Source, Suggestion } from "@/lib/schemas";
 import { MIN_NOTES, needsRun, pageNotes, runAgent, type Stage } from "@/lib/suggest";
-import { Materials } from "./Materials";
 import { SourceCard } from "./SourceCard";
 
 const STAGE_TEXT: Record<Stage, string> = {
@@ -18,12 +17,10 @@ const WEAK_FIT = 25; // below this a match is mostly noise, so it waits behind a
 export function SourcePanel({
   page,
   sources,
-  userId,
   onAccept,
 }: {
   page: Page;
   sources: Map<string, Source>;
-  userId?: string;
   onAccept?(source: Source): void; // research pages open the citation preview
 }) {
   const suggestions = useLiveQuery(() => db.suggestions.where({ folderId: page.folderId }).toArray(), [page.folderId]) ?? [];
@@ -174,7 +171,6 @@ export function SourcePanel({
           </>
         )}
       </div>
-      <Materials key={page.folderId} folderId={page.folderId} userId={userId} />
     </aside>
   );
 }

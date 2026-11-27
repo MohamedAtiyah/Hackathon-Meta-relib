@@ -1,9 +1,6 @@
-import Dexie, { type DBCore, type Table } from "dexie";
+import Dexie, { type Table } from "dexie";
 import type { Folder, Page, PageType, Preset, Source, Suggestion } from "./schemas";
 import { START_HERE } from "./starthere";
-
-export const SYNCED = ["folders", "pages", "presets", "sources", "suggestions"] as const;
-export type SyncedTable = (typeof SYNCED)[number];
 
 export class RelibDB extends Dexie {
   folders!: Table<Folder, string>;
@@ -13,7 +10,7 @@ export class RelibDB extends Dexie {
   suggestions!: Table<Suggestion, [string, string]>;
   cache!: Table<{ key: string; value: unknown }, string>;
 
-  constructor(name: string, onWrite?: (table: SyncedTable, rows: object[]) => void) {
+  constructor(name: string) {
     super(name);
     this.version(1).stores({
       folders: "id",
@@ -23,51 +20,11 @@ export class RelibDB extends Dexie {
       cache: "key",
     });
     this.version(2).stores({ presets: "id" });
-    if (onWrite) this.use(syncMiddleware(onWrite));
   }
 }
 
-// Rows written while applying a pull carry this flag on their transaction, so they are not pushed back.
-export const FROM_SERVER = Symbol("fromServer");
-
-function syncMiddleware(onWrite: (table: SyncedTable, rows: object[]) => void) {
-  return {
-    stack: "dbcore" as const,
-    name: "sync",
-    create: (down: DBCore): DBCore => ({
-      ...down,
-      table(name) {
-        const table = down.table(name);
-        if (!(SYNCED as readonly string[]).includes(name)) return table;
-        return {
-          ...table,
-          async mutate(req) {
-            const remote = (req.trans as unknown as Record<symbol, boolean>)[FROM_SERVER];
-            if (remote || (req.type !== "put" && req.type !== "add")) return table.mutate(req);
-            // shortcut: deletes are not synced; nothing in the app deletes yet
-            const now = Date.now();
-            const values = req.values.map((v) => ({ ...v, updatedAt: now }));
-            const res = await table.mutate({ ...req, values });
-            onWrite(name as SyncedTable, values);
-            return res;
-          },
-        };
-      },
-    }),
-  };
-}
-
-// The open workspace: "relib-demo" for the demo, "relib-<clerk user id>" for an account.
-// Modules read it through this live binding; Workspace opens it before rendering anything that queries.
-export let db = new RelibDB("relib-demo");
-
-export function openWorkspace(name: string, onWrite?: (table: SyncedTable, rows: object[]) => void) {
-  if (db.name !== name) {
-    db.close();
-    db = new RelibDB(name, onWrite);
-  }
-  return db;
-}
+// Everything lives in this browser's IndexedDB; nothing is sent to a server for storage.
+export const db = new RelibDB("relib-demo");
 
 export async function sha256(text: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
@@ -95,7 +52,7 @@ export async function createFolder(name: string) {
   return id;
 }
 
-// A new workspace (account or demo) starts with one folder holding the Start here page.
+// A new workspace starts with one folder holding the Start here page.
 export async function createStarter() {
   const folderId = await createFolder("Getting started");
   const id = await createPage(folderId, "notes", START_HERE.title, START_HERE.editorState, START_HERE.plainText);

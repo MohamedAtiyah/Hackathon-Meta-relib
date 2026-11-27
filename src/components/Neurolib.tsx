@@ -50,7 +50,7 @@ export function Neurolib({ folder }: { folder: Folder }) {
     (async () => {
       try {
         const mode = await getMode();
-        const { nodes } = await cached(["neurolib", mode, input], () => post<{ nodes: TreeNode[] }>("neurolib", { ...body, folderId: folder.id }));
+        const { nodes } = await cached(["neurolib", mode, input], () => post<{ nodes: TreeNode[] }>("neurolib", body));
         await db.cache.put({ key: treeKey(folder.id), value: nodes });
         if (live) setTree(nodes);
       } catch (err) {
@@ -140,7 +140,6 @@ export function Neurolib({ folder }: { folder: Folder }) {
                 neighbours={nodes.filter((n) => n.parentId === nodes.find((m) => m.id === openTopic)?.parentId && n.id !== openTopic).map((n) => n.label)}
                 pages={(pages ?? []).map((p) => ({ title: p.title || "Untitled", text: p.plainText }))}
                 sources={[...accepted].flatMap((id) => sources.get(id)?.title ?? [])}
-                folderId={folder.id}
                 onOpenSource={setOpenSource}
                 sourceTitle={(id) => sources.get(id)?.title}
                 accepted={accepted}
@@ -211,7 +210,6 @@ function EndPointCard({
   neighbours,
   pages,
   sources,
-  folderId,
   accepted,
   sourceTitle,
   onOpenSource,
@@ -220,7 +218,6 @@ function EndPointCard({
   neighbours: string[];
   pages: { title: string; text: string }[];
   sources: string[];
-  folderId: string;
   accepted: Set<string>;
   sourceTitle(id: string): string | undefined;
   onOpenSource(id: string): void;
@@ -230,7 +227,7 @@ function EndPointCard({
   useEffect(() => {
     let live = true;
     const relevant = pages.filter((p) => p.text.toLowerCase().includes(node.label.toLowerCase().split(" ")[0])).slice(0, 8);
-    post<EndPoint>("neurolib/explain", { concept: node.label, neighbours, notes: relevant.length ? relevant : pages.slice(0, 5), sources: sources.slice(0, 30), folderId })
+    post<EndPoint>("neurolib/explain", { concept: node.label, neighbours, notes: relevant.length ? relevant : pages.slice(0, 5), sources: sources.slice(0, 30) })
       .then((c) => live && setCard(c))
       .catch((err) => live && setError(errorText(err)));
     return () => {

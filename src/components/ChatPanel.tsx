@@ -40,7 +40,7 @@ export function ChatPanel({
     setBusy(true);
     setError(null);
     try {
-      const { reply } = await post<{ reply: string }>("chat", { notes, sources: sources.slice(0, 100), role, folderId: folder.id, messages: next });
+      const { reply } = await post<{ reply: string }>("chat", { notes, sources: sources.slice(0, 100), role, messages: next });
       setMessages([...next, { role: "assistant", content: reply }]);
     } catch (err) {
       setError(errorText(err));
@@ -63,7 +63,7 @@ export function ChatPanel({
     const timer = setTimeout(async () => {
       topicFor.current = notes.length;
       try {
-        setTopic(await post<TutorTopic>("topic", { notes, sources: sources.slice(0, 50), folderId: folder.id }));
+        setTopic(await post<TutorTopic>("topic", { notes, sources: sources.slice(0, 50) }));
       } catch {
         topicFor.current = 0; // try again on the next pause
       }

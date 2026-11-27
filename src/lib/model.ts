@@ -26,7 +26,7 @@ export function liveMode(): ModelMode {
 export const modelMode = liveMode;
 
 // Identical inputs cost one call per server instance.
-// shortcut: in-memory and unbounded per instance; move to the Neon cache table if memory grows
+// shortcut: in-memory and unbounded per instance; move to a shared store if memory grows
 const results = new Map<string, Promise<string>>();
 
 export function chat(opts: ChatOpts): Promise<string> {
